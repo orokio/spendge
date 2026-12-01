@@ -208,7 +208,8 @@ final class BackupService {
         }
 
         for item in file.achievements ?? [] {
-            guard item.targetValue > 0, item.currentValue >= 0,
+            // 目标值可以是 0：像「点外卖 0 次」这种上限本身就是 0
+            guard item.targetValue >= 0, item.currentValue >= 0,
                   GoalPeriod(rawValue: item.periodRawValue) != nil else {
                 throw BackupValidationError.invalidValue("达成记录")
             }

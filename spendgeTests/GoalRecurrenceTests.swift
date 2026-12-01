@@ -104,6 +104,17 @@ final class GoalRecurrenceTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.string(forKey: key))
     }
 
+    func testBackupAcceptsZeroTargetAchievement() throws {
+        insertGoal(title: "点外卖 0 次", kind: .countLimit, codes: ["takeout"],
+                   month: TestStore.day(2026, 10, 1), target: 0, recurring: false)
+        let goalService = GoalService(context: TestStore.context)
+        try goalService.materializeAchievements(asOf: TestStore.day(2026, 11, 2))
+
+        let backup = BackupService(context: TestStore.context)
+        let data = try backup.backupData()
+        XCTAssertNoThrow(try backup.validateBackupData(data))
+    }
+
     func testBackupRoundTripKeepsPeriodAndRecurrence() throws {
         let goal = insertGoal(title: "本月预算", month: TestStore.day(2026, 11, 1),
                               target: 200_000, recurring: true)

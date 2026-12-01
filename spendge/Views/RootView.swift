@@ -87,24 +87,28 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             TodayView(onOpenRecord: openRecord(at:), onEdit: openEdit, focus: focusedDay)
+                .pageColumn()
                 .background(AppBackground())
                 .overlay { secondaryPages($todayPages) }
                 .tabItem { Label { Text("记账").foregroundStyle(tab == .today ? Color.brand : Color.textSecondary) } icon: { brandIcon("SpongeMark", selected: tab == .today) } }
                 .tag(Tab.today)
 
             ReviewView(onEdit: openEdit, onOpenCategory: openCategoryDetail)
+                .pageColumn()
                 .background(AppBackground())
                 .overlay { secondaryPages($reviewPages) }
                 .tabItem { Label { Text("统计").foregroundStyle(tab == .review ? Color.brand : Color.textSecondary) } icon: { tabIcon("chart.bar.xaxis", selected: tab == .review) } }
                 .tag(Tab.review)
 
             GoalView(onOpenTrophies: openTrophies, isActive: tab == .goal)
+                .pageColumn()
                 .background(AppBackground())
                 .overlay { secondaryPages($goalPages) }
                 .tabItem { Label { Text("目标").foregroundStyle(tab == .goal ? Color.brand : Color.textSecondary) } icon: { tabIcon("trophy", selected: tab == .goal) } }
                 .tag(Tab.goal)
 
             SettingsView(isActive: tab == .settings)
+                .pageColumn()
                 .background(AppBackground())
                 .tabItem { Label { Text("设置").foregroundStyle(tab == .settings ? Color.brand : Color.textSecondary) } icon: { tabIcon("gearshape", selected: tab == .settings) } }
                 .tag(Tab.settings)

@@ -40,12 +40,14 @@ struct SecondaryPage<Content: View>: View {
                     .padding(.horizontal, PageLayout.pageInset)
                     .padding(.top, PageLayout.pageTopInset)
                     .padding(.bottom, PageLayout.tabBarClearance)
+                    .pageColumn()
                 }
                 .scrollIndicators(.hidden)
             } else {
                 content
                     .padding(.top, PageLayout.pageTopInset + PageLayout.backButtonSize + PageLayout.backToTitleGap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .pageColumn()
             }
         }
         .overlay(alignment: .topLeading) {

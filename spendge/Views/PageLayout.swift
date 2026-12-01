@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 /// 页面级栅格：左右边线与上下间距都从这里取。
 ///
@@ -41,4 +41,18 @@ enum PageLayout {
     static let cardRadius: CGFloat = 22
     /// 卡片内的分组块
     static let moduleRadius: CGFloat = 14
+
+    // MARK: - 宽屏
+
+    /// iPad 上内容列的宽度上限：超出的部分两侧留白，内容保持手机上的比例
+    static let contentMaxWidth: CGFloat = 700
+}
+
+extension View {
+    /// 把内容限制在一列内居中；iPhone 上本来就窄于上限，等同于不生效
+    func pageColumn() -> some View {
+        self
+            .frame(maxWidth: PageLayout.contentMaxWidth)
+            .frame(maxWidth: .infinity)
+    }
 }
