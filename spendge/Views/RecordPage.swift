@@ -608,6 +608,9 @@ struct RecordPage: View {
                 saveError = ErrorText.message(for: error)
                 return
             }
+            // 改的是哪个月，就把那个月已经固化的达成记录重算一遍
+            try? GoalService(context: context).refreshAchievements(inMonthOf: editing.date)
+            try? GoalService(context: context).refreshAchievements(inMonthOf: date)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             onSaved?(date)
             onClose()
@@ -627,6 +630,7 @@ struct RecordPage: View {
             return
         }
 
+        try? GoalService(context: context).refreshAchievements(inMonthOf: date)
         onSaved?(date)
 
         // 偏好：记完就回去（默认留在页面连着记）

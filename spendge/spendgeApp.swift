@@ -13,6 +13,7 @@ struct spendgeApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var container: ModelContainer
     @State private var importRefreshWork: DispatchWorkItem?
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         LaunchTrace.mark("app.init")
@@ -40,14 +41,15 @@ struct spendgeApp: App {
                     // 全站正文用近黑（#1F2937），不用系统纯黑
                     .foregroundStyle(Color.textPrimary)
                     .task {
-                        // 上月勾了「循环应用」时，给本月补一条预算 / 目标（Release 也要跑）
-                        try? GoalService(context: container.mainContext).carryForwardIfNeeded()
-
-                        // 启动时把已经走完的周期固化成达成记录（幂等）
-                        try? GoalService(context: container.mainContext).materializeAchievements()
+                        rollOverMonthIfNeeded()
 
                         // 同步事件在 App 存活期间就要收，设置页不可见也要更新「上次同步」
                         CloudSyncMonitor.shared.start()
+                    }
+                    .onChange(of: scenePhase) { _, phase in
+                        // App 常驻后台跨过月末时 .task 不会重跑，回前台补一次
+                        guard phase == .active else { return }
+                        rollOverMonthIfNeeded()
                     }
             }
             .onReceive(NotificationCenter.default.publisher(for: .cloudDataImported)) { _ in
@@ -78,6 +80,14 @@ struct spendgeApp: App {
             }
         }
         .modelContainer(container)
+    }
+
+    /// 跨月补发循环目标，并把已经走完的周期固化成达成记录（两者都幂等）
+    @MainActor
+    private func rollOverMonthIfNeeded() {
+        let context = container.mainContext
+        try? GoalService(context: context).carryForwardIfNeeded()
+        try? GoalService(context: context).materializeAchievements()
     }
 
     /// 重新同步：先用 .none 重建容器（本地数据不动、断开 CloudKit），

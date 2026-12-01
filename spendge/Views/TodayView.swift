@@ -33,7 +33,7 @@ struct TodayView: View {
     @State private var scrollTick = 0
 
     private var selectedDay: Date {
-        visibleDay ?? dayGroups.first?.day ?? calendar.startOfDay(for: .now)
+        visibleDay ?? monthSections.first?.groups.first?.day ?? calendar.startOfDay(for: .now)
     }
 
     private let calendar = Calendar.current
@@ -48,13 +48,22 @@ struct TodayView: View {
 
     // MARK: - 数据
 
-    /// 首页只看当月
-    private var monthStart: Date {
+    /// 当前月
+    private var currentMonthStart: Date {
         calendar.dateInterval(of: .month, for: .now)?.start ?? calendar.startOfDay(for: .now)
     }
 
+    /// 柱图、合计与柱子点击都跟着滚动到的那个月走
+    private var chartMonthStart: Date {
+        calendar.dateInterval(of: .month, for: selectedDayStart)?.start ?? currentMonthStart
+    }
+
+    private var selectedDayStart: Date {
+        calendar.startOfDay(for: visibleDay ?? .now)
+    }
+
     private var isCurrentMonth: Bool {
-        calendar.isDate(monthStart, equalTo: .now, toGranularity: .month)
+        calendar.isDate(chartMonthStart, equalTo: .now, toGranularity: .month)
     }
 
     private var dayTransactions: [Transaction] {
@@ -63,9 +72,11 @@ struct TodayView: View {
             .sorted(by: Transaction.newestFirst)
     }
 
-    private var dayStats: [DayStat] {
-        let daysInMonth = max(calendar.dayCount(inMonthOf: monthStart), 1)
-        let monthTxns = transactions.filter { calendar.isDate($0.date, equalTo: monthStart, toGranularity: .month) }
+    private var dayStats: [DayStat] { dayStats(in: chartMonthStart) }
+
+    private func dayStats(in month: Date) -> [DayStat] {
+        let daysInMonth = max(calendar.dayCount(inMonthOf: month), 1)
+        let monthTxns = transactions.filter { calendar.isDate($0.date, equalTo: month, toGranularity: .month) }
 
         var amounts: [Int: Int64] = [:]
         var counts: [Int: Int] = [:]
@@ -79,7 +90,7 @@ struct TodayView: View {
                 amounts[day, default: 0] += txn.amountCents
             }
         }
-        for item in confirmations where calendar.isDate(item.day, equalTo: monthStart, toGranularity: .month) {
+        for item in confirmations where calendar.isDate(item.day, equalTo: month, toGranularity: .month) {
             recorded.insert(calendar.component(.day, from: item.day))
         }
 
@@ -90,7 +101,7 @@ struct TodayView: View {
     }
 
     private var selectedSlot: Int? {
-        guard calendar.isDate(selectedDay, equalTo: monthStart, toGranularity: .month) else { return nil }
+        guard calendar.isDate(selectedDay, equalTo: chartMonthStart, toGranularity: .month) else { return nil }
         return calendar.component(.day, from: selectedDay)
     }
 
@@ -107,25 +118,55 @@ struct TodayView: View {
         var id: Date { day }
     }
 
-    /// 本月有内容的日期，倒序。今天即使是空的也留着，好让「没花钱」还有入口
-    private var dayGroups: [DayGroup] {
-        var grouped: [Date: [Transaction]] = [:]
-        for txn in transactions where calendar.isDate(txn.date, equalTo: monthStart, toGranularity: .month) {
-            let key = calendar.startOfDay(for: txn.date)
-            grouped[key, default: []].append(txn)
-        }
+    /// 一个月里的流水分组，倒序
+    private struct MonthSection: Identifiable {
+        let monthStart: Date
+        let groups: [DayGroup]
 
+        var id: Date { monthStart }
+    }
+
+    /// 从当前月往前排，直到第一笔记录 / 第一次「没花钱」所在月
+    private var monthSections: [MonthSection] {
+        let today = calendar.startOfDay(for: .now)
+
+        var grouped: [Date: [Transaction]] = [:]
+        for txn in transactions {
+            grouped[calendar.startOfDay(for: txn.date), default: []].append(txn)
+        }
         var confirmed: Set<Date> = []
-        for item in confirmations where calendar.isDate(item.day, equalTo: monthStart, toGranularity: .month) {
+        for item in confirmations {
             confirmed.insert(calendar.startOfDay(for: item.day))
         }
 
-        // 本月已经过去的每一天都列出来：没记录的一天也要能被确认成「没花钱」
-        let today = calendar.startOfDay(for: .now)
-        let dayCount = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+        let earliest = (Array(grouped.keys) + Array(confirmed))
+            .map { calendar.dateInterval(of: .month, for: $0)?.start ?? currentMonthStart }
+            .min() ?? currentMonthStart
+
+        var months: [Date] = []
+        var cursor = currentMonthStart
+        while cursor >= earliest {
+            months.append(cursor)
+            guard let previous = calendar.date(byAdding: .month, value: -1, to: cursor) else { break }
+            cursor = previous
+        }
+
+        return months.map { month in
+            MonthSection(monthStart: month,
+                         groups: dayGroups(in: month, grouped: grouped,
+                                           confirmed: confirmed, today: today))
+        }
+    }
+
+    /// 一个月里的每一天：今天及以前的都列出来，没记录的那天也能标「没花钱」
+    private func dayGroups(in month: Date,
+                           grouped: [Date: [Transaction]],
+                           confirmed: Set<Date>,
+                           today: Date) -> [DayGroup] {
+        let dayCount = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
         var days: [Date] = []
         for offset in 0..<dayCount {
-            guard let date = calendar.date(byAdding: .day, value: offset, to: monthStart) else { continue }
+            guard let date = calendar.date(byAdding: .day, value: offset, to: month) else { continue }
             let start = calendar.startOfDay(for: date)
             guard start <= today else { break }
             days.append(start)
@@ -138,10 +179,16 @@ struct TodayView: View {
         }
     }
 
+    /// 柱图上方的合计，跟着可见月份变
     private var monthExpenseCents: Int64 {
         transactions
-            .filter { $0.kind == .expense && calendar.isDate($0.date, equalTo: monthStart, toGranularity: .month) }
+            .filter { $0.kind == .expense && calendar.isDate($0.date, equalTo: chartMonthStart, toGranularity: .month) }
             .reduce(0) { $0 + $1.amountCents }
+    }
+
+    private func monthLabel(_ month: Date) -> String {
+        let comps = calendar.dateComponents([.year, .month], from: month)
+        return "\(comps.year ?? 0)年\(comps.month ?? 0)月"
     }
 
     // MARK: - 页面
@@ -305,7 +352,7 @@ struct TodayView: View {
     }
 
     private func tooltip(slot: Int, amount: Int64, count: Int) -> some View {
-        let date = calendar.date(byAdding: .day, value: slot - 1, to: monthStart) ?? monthStart
+        let date = calendar.date(byAdding: .day, value: slot - 1, to: chartMonthStart) ?? chartMonthStart
         return (
             Text(date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "zh_CN"))))
                 .foregroundStyle(.secondary)
@@ -329,10 +376,10 @@ struct TodayView: View {
                 Text("流水")
                     .font(Typography.sectionTitle)
                 Spacer(minLength: 12)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("本月支出")
-                        .font(Typography.label)
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(monthLabel(chartMonthStart)) · 支出")
+                            .font(Typography.label)
+                            .foregroundStyle(.secondary)
                     Text(AmountFormat.string(cents: monthExpenseCents))
                         .font(Typography.numberSmall)
                         .foregroundStyle(Color.textPrimary)
@@ -342,20 +389,22 @@ struct TodayView: View {
             // 高度固定，只有这一块滚动；柱图和上面那句不动
             GeometryReader { geo in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(dayGroups) { group in
-                            // 间距放在测量之外：判断「卡片是否滚出去」时不能把日期间的空白算进来
-                            daySection(group)
-                                .id(group.day)
-                                .background(
-                                    GeometryReader { inner in
-                                        Color.clear.preference(
-                                            key: DayFrameKey.self,
-                                            value: [group.day: inner.frame(in: .named("flow"))]
-                                        )
-                                    }
-                                )
-                                .padding(.bottom, 24)
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(monthSections) { section in
+                            ForEach(section.groups) { group in
+                                // 间距放在测量之外：判断「卡片是否滚出去」时不能把日期间的空白算进来
+                                daySection(group)
+                                    .id(group.day)
+                                    .background(
+                                        GeometryReader { inner in
+                                            Color.clear.preference(
+                                                key: DayFrameKey.self,
+                                                value: [group.day: inner.frame(in: .named("flow"))]
+                                            )
+                                        }
+                                    )
+                                    .padding(.bottom, 24)
+                            }
                         }
                     }
                     // 底部先留给悬浮底栏和记账按钮，再多留一整屏：
@@ -375,25 +424,19 @@ struct TodayView: View {
 
     private func daySection(_ group: DayGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text(dayTitle(group.day))
-                    .font(Typography.label)
-                    .foregroundStyle(.secondary)
-
-                DashedLine()
-                    .stroke(Color.secondary.opacity(0.22),
-                            style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                    .frame(height: 1)
-            }
+            Text(dayTitle(group.day))
+                .font(Typography.label)
+                .foregroundStyle(.secondary)
 
             if group.transactions.isEmpty {
-                noSpendCard(group.day, anchored: group.day == dayGroups.first?.day)
+                noSpendCard(group.day, anchored: calendar.isDateInToday(group.day))
             } else {
                 TransactionCard(
                     transactions: group.transactions,
                     onDelete: { txn in
                         do {
                             try TransactionService(context: context).delete(txn)
+                            try? GoalService(context: context).refreshAchievements(inMonthOf: txn.date)
                         } catch {
                             errorMessage = ErrorText.message(for: error)
                         }
@@ -502,24 +545,25 @@ struct TodayView: View {
 
     /// 取第一个还有内容露在可视区里的组：这一天的最后一张卡片滚出去，才轮到下一天
     private func recomputeVisibleDay() {
-        let current = dayGroups.first { group in
-            guard let frame = lastFrames[group.day] else { return false }
-            return frame.maxY > 0
+        for section in monthSections {
+            for group in section.groups {
+                guard let frame = lastFrames[group.day], frame.maxY > 0 else { continue }
+                if group.day != visibleDay { visibleDay = group.day }
+                return
+            }
         }
-        guard let day = current?.day, day != visibleDay else { return }
-        visibleDay = day
     }
 
     /// 点柱子：把那天滚到流水区第一行。没内容的日子不滚
     private func scrollToDay(index: Int, proxy: ScrollViewProxy) {
-        guard let date = calendar.date(byAdding: .day, value: index, to: monthStart) else { return }
+        guard let date = calendar.date(byAdding: .day, value: index, to: chartMonthStart) else { return }
         scroll(to: date, proxy: proxy)
     }
 
     /// 把某一天对齐到流水区顶部：日期和虚线落在第一行
     private func scroll(to date: Date, proxy: ScrollViewProxy) {
         let day = calendar.startOfDay(for: date)
-        guard dayGroups.contains(where: { $0.day == day }) else { return }
+        guard monthSections.contains(where: { $0.groups.contains { $0.day == day } }) else { return }
         isProgrammaticScroll = true
         visibleDay = day
         withAnimation(.easeInOut(duration: 0.28)) {

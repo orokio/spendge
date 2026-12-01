@@ -296,9 +296,11 @@ final class BackupService {
                 kind: GoalKind(rawValue: dto.kindRawValue) ?? .countLimit,
                 categoryCodes: dto.categoryCodes.map { DefaultData.legacyCategoryCodes[$0] ?? $0 },
                 period: GoalPeriod(rawValue: dto.periodRawValue) ?? .month,
+                periodStart: dto.periodStart,
                 ledgerID: dto.ledgerID ?? defaultLedgerID,
                 targetValue: dto.targetValue,
                 isActive: dto.isActive,
+                isRecurring: dto.isRecurring ?? false,
                 sortOrder: dto.sortOrder,
                 createdAt: dto.createdAt,
                 updatedAt: dto.updatedAt
@@ -407,8 +409,12 @@ struct GoalDTO: Codable {
     var kindRawValue: String
     var categoryCodes: [String]
     var periodRawValue: String
+    /// 目标归属的月份（该月 1 号）；旧备份没有这个字段，恢复时按 createdAt 推算
+    var periodStart: Date?
     var targetValue: Int
     var isActive: Bool
+    /// 循环应用；旧备份没有这个字段，恢复时按「不循环」处理
+    var isRecurring: Bool?
     var sortOrder: Int
     var createdAt: Date
     var updatedAt: Date
@@ -420,8 +426,10 @@ struct GoalDTO: Codable {
         kindRawValue = goal.kindRawValue
         categoryCodes = goal.categoryCodes
         periodRawValue = goal.periodRawValue
+        periodStart = goal.periodStart
         targetValue = goal.targetValue
         isActive = goal.isActive
+        isRecurring = goal.isRecurring
         sortOrder = goal.sortOrder
         createdAt = goal.createdAt
         updatedAt = goal.updatedAt

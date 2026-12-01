@@ -181,30 +181,103 @@ final class GoalService {
         try context.save()
     }
 
-    /// 上个月勾了「循环应用」的目标，这个月自动建一份一样的（新对象，不复用）
-    func carryForwardIfNeeded(asOf date: Date = .now) throws {
-        guard let monthStart = calendar.dateInterval(of: .month, for: date)?.start,
-              let previousStart = calendar.date(byAdding: .month, value: -1, to: monthStart) else { return }
+    /// 账单被改过或删掉后，重算该月已经固化的达成记录。
+    /// 只更新已有记录，不补建：那个月早已走完，没有记录说明当时还没固化。
+    func refreshAchievements(inMonthOf month: Date) throws {
+        let start = calendar.dateInterval(of: .month, for: month)?.start ?? month
+        let goals = try context.fetch(FetchDescriptor<Goal>(
+            predicate: #Predicate { $0.deletedAt == nil }
+        )).filter {
+            calendar.isDate($0.monthStart, equalTo: start, toGranularity: .month)
+        }
+        guard !goals.isEmpty else { return }
 
-        // 硬幂等：每个月只补一次，之后用户删了也不会再生成
+        let records = try context.fetch(FetchDescriptor<GoalAchievement>(
+            predicate: #Predicate { $0.deletedAt == nil }
+        ))
+
+        var changed = false
+        for goal in goals {
+            guard let record = records.first(where: {
+                $0.goalID == goal.id
+                    && calendar.isDate($0.periodStart, equalTo: start, toGranularity: .month)
+            }) else { continue }
+
+            let progress = try progress(for: goal)
+            let achieved = progress.isAtMost
+                ? progress.current <= progress.target
+                : progress.current >= progress.target
+            guard record.currentValue != progress.current || record.achieved != achieved else { continue }
+            record.currentValue = progress.current
+            record.achieved = achieved
+            changed = true
+        }
+        if changed { try context.save() }
+    }
+
+    /// 同月同身份的目标只保留一份：两台设备各建一次会留下两条，界面上只看得到其中一条。
+    /// 保留 updatedAt 最新的那份；任意一份勾了循环，保留下来的就算循环。
+    @discardableResult
+    func mergeDuplicateGoals(inMonthOf month: Date) throws -> Int {
+        let start = calendar.dateInterval(of: .month, for: month)?.start ?? month
+        let active = try context.fetch(FetchDescriptor<Goal>(
+            predicate: #Predicate { $0.isActive == true && $0.deletedAt == nil }
+        ))
+        let inMonth = active.filter {
+            calendar.isDate($0.monthStart, equalTo: start, toGranularity: .month)
+        }
+        let groups = Dictionary(grouping: inMonth) { identityKey($0) }
+
+        var merged = 0
+        for group in groups.values where group.count > 1 {
+            let ordered = group.sorted { $0.updatedAt > $1.updatedAt }
+            guard let keeper = ordered.first else { continue }
+            if ordered.contains(where: { $0.isRecurring }) { keeper.isRecurring = true }
+            keeper.updatedAt = .now
+            for duplicate in ordered.dropFirst() {
+                duplicate.deletedAt = .now
+                duplicate.updatedAt = .now
+                merged += 1
+            }
+        }
+        if merged > 0 { try context.save() }
+        return merged
+    }
+
+    /// 目标身份：类型 + 分类集合，顺序不同不影响判断。
+    private func identityKey(_ goal: Goal) -> String {
+        "\(goal.kindRawValue)|\(goal.categoryCodes.sorted().joined(separator: ","))"
+    }
+
+    /// 之前勾了「循环应用」的目标，进入新月份时自动建一份一样的（新对象，不复用）。
+    /// 启动和每次回前台都会调用；同一个月份只补一次，用户删了也不会再生成。
+    func carryForwardIfNeeded(asOf date: Date = .now) throws {
+        guard let monthStart = calendar.dateInterval(of: .month, for: date)?.start else { return }
+
+        // 先合并同月重复，否则「本月是否已有」会被另一条同名目标带偏
+        try mergeDuplicateGoals(inMonthOf: monthStart)
+
         let comps = calendar.dateComponents([.year, .month], from: monthStart)
-        let carryKey = "goal.carry.\(comps.year ?? 0)-\(comps.month ?? 0)"
-        guard !UserDefaults.standard.bool(forKey: carryKey) else { return }
+        let token = "\(comps.year ?? 0)-\(comps.month ?? 0)"
+        let lastMonthKey = "goal.carry.lastMonth"
+        guard UserDefaults.standard.string(forKey: lastMonthKey) != token else { return }
 
         let all = try goals()
         let current = all.filter {
             calendar.isDate($0.monthStart, equalTo: monthStart, toGranularity: .month)
         }
-        let sources = all.filter {
-            $0.isRecurring && calendar.isDate($0.monthStart, equalTo: previousStart, toGranularity: .month)
+        // 可能隔了几个月才打开：从最近一份循环目标所在月续，而不是只盯上个月
+        let recurring = all.filter { $0.isRecurring && $0.monthStart < monthStart }
+        guard let sourceMonth = recurring.map(\.monthStart).max() else { return }
+
+        let sources = recurring.filter {
+            calendar.isDate($0.monthStart, equalTo: sourceMonth, toGranularity: .month)
         }
 
+        var seen = Set(current.map(identityKey))
         var created = false
         for source in sources {
-            let exists = current.contains {
-                $0.kind == source.kind && $0.categoryCodes.sorted() == source.categoryCodes.sorted()
-            }
-            guard !exists else { continue }
+            guard seen.insert(identityKey(source)).inserted else { continue }
             context.insert(Goal(
                 title: source.title,
                 kind: source.kind,
@@ -219,7 +292,8 @@ final class GoalService {
             created = true
         }
         if created { try context.save() }
-        UserDefaults.standard.set(true, forKey: carryKey)
+        // 保存成功后才记月份：写太早会让这个月永久错过补发
+        UserDefaults.standard.set(token, forKey: lastMonthKey)
     }
 
     // MARK: - 预算（kind = budget，分类为空）

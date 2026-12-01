@@ -22,9 +22,16 @@ struct GoalView: View {
     @State private var selectedMonth = Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now
     @State private var showMonthPicker = false
     @State private var showBudgetEditor = false
+    /// 和表单同理：每次打开换 identity，避免带上一次/上个月的输入
+    @State private var budgetSession = UUID()
     @State private var errorMessage: String?
     @State private var showGoalForm = false
     @State private var formTarget: Goal?
+    /// 每次打开表单换一个 identity：抽屉带动画收起时，旧内容还在层级里，
+    /// 不换 id 会把上一条目标的状态带进来
+    @State private var formSession = UUID()
+    /// 历史月份点开的只读详情
+    @State private var detailGoal: Goal?
 
     private var calendar: Calendar { .current }
     /// 每个月一份目标：只看该月自己的那些
@@ -62,42 +69,17 @@ struct GoalView: View {
                 .padding(.bottom, 110)
             }
             .scrollIndicators(.hidden)
+            .sheet(item: $detailGoal) { goal in
+                GoalDetailSheet(goal: goal,
+                                monthTitle: monthTitle,
+                                achievement: achievement(for: goal),
+                                progress: progress(for: goal))
+                    .presentationDetents([.height(340)])
+                    .presentationCornerRadius(28)
+                    .presentationBackground(Color.surfaceElevated)
+            }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        // 预算也是同一套顶部抽屉
-        .overlay(alignment: .top) {
-            ZStack(alignment: .top) {
-                if showBudgetEditor {
-                    Color.scrim
-                        .ignoresSafeArea()
-                        .transition(.opacity)
-                        .onTapGesture { closeBudget() }
-
-                    BudgetEditorSheet(
-                        monthTitle: monthTitle,
-                        initialCents: monthBudget.map { Int64($0.targetValue) },
-                        initialRecurring: monthBudget?.isRecurring ?? false,
-                        onSave: { cents, recurring in
-                            if saveBudget(cents, recurring) { closeBudget() }
-                        },
-                        onClear: {
-                            if clearBudget() { closeBudget() }
-                        }
-                    )
-                    .background {
-                        UnevenRoundedRectangle(bottomLeadingRadius: 28,
-                                               bottomTrailingRadius: 28,
-                                               style: .continuous)
-                            .fill(Color.surfaceElevated)
-                            .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
-                            .ignoresSafeArea(.container, edges: .top)
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .ignoresSafeArea(.keyboard)
-                }
-            }
-            .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showBudgetEditor)
-        }
         // 两个抽屉共用同一个容器：目标表单和预算编辑
         .overlay(alignment: .top) {
             ZStack(alignment: .top) {
@@ -107,6 +89,7 @@ struct GoalView: View {
                             showGoalForm = false
                         }
                     }
+                    .id(formSession)
                 }
 
                 TopDrawer(isPresented: $showBudgetEditor) {
@@ -121,6 +104,7 @@ struct GoalView: View {
                             if clearBudget() { closeBudget() }
                         }
                     )
+                    .id(budgetSession)
                 }
             }
         }
@@ -222,7 +206,10 @@ struct GoalView: View {
 
     private var budgetCard: some View {
         Button {
-            guard isCurrentMonth else { return }
+            guard isCurrentMonth else {
+                detailGoal = monthBudget
+                return
+            }
             openBudget()
         } label: {
             VStack(alignment: .leading, spacing: PageLayout.cardTitleGap) {
@@ -399,10 +386,15 @@ struct GoalView: View {
 
     private func historyCard(_ goal: Goal) -> some View {
         let progress = progress(for: goal)
-        return GoalCard(goal: goal,
-                        progress: progress,
-                        streak: 0,
-                        status: progress.map { status(for: $0, closed: true) })
+        return Button {
+            detailGoal = goal
+        } label: {
+            GoalCard(goal: goal,
+                     progress: progress,
+                     streak: 0,
+                     status: progress.map { status(for: $0, closed: true) })
+        }
+        .buttonStyle(.plain)
     }
 
     private var pausedSection: some View {
@@ -413,8 +405,11 @@ struct GoalView: View {
 
             ForEach(pausedGoals) { goal in
                 Button {
-                    guard isCurrentMonth else { return }
-                    openForm(goal)
+                    if isCurrentMonth {
+                        openForm(goal)
+                    } else {
+                        detailGoal = goal
+                    }
                 } label: {
                     GoalCard(goal: goal,
                              progress: progress(for: goal),
@@ -434,8 +429,11 @@ struct GoalView: View {
         return         HoldToDeleteRow(onDelete: { if isCurrentMonth { delete(goal) } },
                                cornerRadius: PageLayout.cardRadius) {
             Button {
-                guard isCurrentMonth else { return }
-                openForm(goal)
+                if isCurrentMonth {
+                    openForm(goal)
+                } else {
+                    detailGoal = goal
+                }
             } label: {
                 GoalCard(goal: goal,
                          progress: p,
@@ -527,6 +525,14 @@ struct GoalView: View {
 
     // MARK: - 动作
 
+    /// 当月已经固化过的结果；没有就交给实时进度
+    private func achievement(for goal: Goal) -> GoalAchievement? {
+        achievements.first {
+            $0.goalID == goal.id
+                && calendar.isDate($0.periodStart, equalTo: monthStart, toGranularity: .month)
+        }
+    }
+
     private func progress(for goal: Goal) -> GoalProgress? {
         let asOf = isCurrentMonth ? Date.now : monthEnd.addingTimeInterval(-1)
         return try? GoalService(context: context).progress(for: goal, asOf: asOf)
@@ -577,6 +583,7 @@ struct GoalView: View {
     }
 
     private func openBudget() {
+        budgetSession = UUID()
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
             showBudgetEditor = true
         }
@@ -589,6 +596,7 @@ struct GoalView: View {
     }
 
     private func openForm(_ goal: Goal?) {
+        formSession = UUID()
         withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
             formTarget = goal
             showGoalForm = true
