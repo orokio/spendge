@@ -31,7 +31,6 @@ final class DayConfirmationService {
     /// 幂等：同一天重复确认不会产生多条记录。
     @discardableResult
     func confirmNoSpend(on date: Date = .now) throws -> DayConfirmation {
-        try FaultInjection.current.check(.dayConfirmationWrite)
         if let existing = try confirmation(on: date) { return existing }
         let item = DayConfirmation(day: calendar.startOfDay(for: date),
                                     ledgerID: DefaultData.defaultLedgerID(context: context))
@@ -42,7 +41,6 @@ final class DayConfirmationService {
     }
 
     func remove(on date: Date) throws {
-        try FaultInjection.current.check(.dayConfirmationWrite)
         guard let existing = try confirmation(on: date) else { return }
         existing.deletedAt = .now
         try context.save()

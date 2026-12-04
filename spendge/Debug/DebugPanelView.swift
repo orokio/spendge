@@ -2,7 +2,7 @@
 import SwiftUI
 import SwiftData
 
-/// 开发者面板：故障注入、数据模拟、诊断。只在 DEBUG 构建存在。
+/// 开发者面板：数据模拟、诊断。只在 DEBUG 构建存在。
 struct DebugPanelView: View {
     let onClose: () -> Void
 
@@ -11,17 +11,12 @@ struct DebugPanelView: View {
     @State private var confirm: ConfirmRequest?
     @State private var errorMessage: String?
     @State private var toast: String?
-    @State private var faultRowsVersion = 0
     @AppStorage(DebugKeys.recentlyDeletedEntry) private var showsDeletedEntry = false
-    private let implementedFaults: [FaultPoint] = [
-        .transactionWrite, .goalWrite, .budgetWrite, .dayConfirmationWrite, .shareExport,
-    ]
 
     var body: some View {
         SecondaryPage(onClose: onClose) {
             VStack(alignment: .leading, spacing: PageLayout.sectionGap) {
                 header
-                faultSection
                 scenarioSection
                 deletedEntrySection
                 syncSection
@@ -41,22 +36,6 @@ struct DebugPanelView: View {
             .font(Typography.pageTitle)
             .foregroundStyle(Color.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var faultSection: some View {
-        section(title: "故障注入") {
-            Toggle("全部写入失败", isOn: allWrites)
-                .font(Typography.body)
-                .tint(Color.brand)
-                .padding(.horizontal, 16)
-                .frame(height: 50)
-
-            ForEach(Array(implementedFaults.enumerated()), id: \.element) { index, point in
-                divider
-                FaultToggleRow(point: point)
-                    .id("\(point.rawValue)-\(faultRowsVersion)")
-            }
-        }
     }
 
     private var scenarioSection: some View {
@@ -207,20 +186,6 @@ struct DebugPanelView: View {
 
     // MARK: - 动作
 
-    private var allWrites: Binding<Bool> {
-        Binding(
-            get: {
-                FaultPoint.allCases.filter(\.isWrite)
-                    .allSatisfy { UserDefaults.standard.bool(forKey: DebugKeys.fault($0)) }
-            },
-            set: { value in
-                FaultPoint.allCases.filter(\.isWrite)
-                    .forEach { UserDefaults.standard.set(value, forKey: DebugKeys.fault($0)) }
-                faultRowsVersion += 1
-            }
-        )
-    }
-
     /// 给 Bugly 做端到端验证：等点击动画走完再触发，避免崩在半帧
     private func simulateCrash() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -239,23 +204,4 @@ struct DebugPanelView: View {
     }
 }
 
-private struct FaultToggleRow: View {
-    let point: FaultPoint
-    @AppStorage private var isOn: Bool
-
-    init(point: FaultPoint) {
-        self.point = point
-        _isOn = AppStorage(wrappedValue: false, DebugKeys.fault(point))
-    }
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            Text(point.title)
-                .font(Typography.body)
-        }
-        .tint(Color.brand)
-        .padding(.horizontal, 16)
-        .frame(height: 50)
-    }
-}
 #endif

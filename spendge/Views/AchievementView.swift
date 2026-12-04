@@ -315,7 +315,6 @@ struct AchievementView: View {
 
     private func share(_ state: TrophyState) {
         do {
-            try FaultInjection.current.check(.shareExport)
         } catch {
             shareError = ErrorText.message(for: error)
             return

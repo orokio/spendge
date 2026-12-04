@@ -605,7 +605,6 @@ struct GoalView: View {
 
     private func togglePause(_ goal: Goal) {
         do {
-            try FaultInjection.current.check(.goalWrite)
         } catch {
             errorMessage = ErrorText.message(for: error)
             return

@@ -1,6 +1,12 @@
 #if DEBUG
 import Foundation
 
+/// 开发者面板用到的 UserDefaults 键，只在 DEBUG 编译。
+enum DebugKeys {
+    static let unlocked = "debug.unlocked"
+    static let recentlyDeletedEntry = "debug.recentlyDeletedEntry"
+}
+
 /// 开发者模式的解锁状态与首页连点计数。整段只在 DEBUG 编译。
 enum DebugMode {
     private struct TapState {

@@ -65,7 +65,6 @@ final class GoalService {
         targetValue: Int,
         isRecurring: Bool = false
     ) throws -> Goal {
-        try FaultInjection.current.check(.goalWrite)
         try validate(title: title, kind: kind, targetValue: targetValue)
 
         let existing = try goals()
@@ -90,7 +89,6 @@ final class GoalService {
     func update(_ goal: Goal, title: String, kind: GoalKind,
                 categoryCodes: [String], period: GoalPeriod, targetValue: Int,
                 isRecurring: Bool? = nil) throws {
-        try FaultInjection.current.check(.goalWrite)
         try validate(title: title, kind: kind, targetValue: targetValue)
         goal.title = title
         goal.kindRawValue = kind.rawValue
@@ -105,7 +103,6 @@ final class GoalService {
     /// 删除目标：先把已经走完的周期固化下来，再删。
     /// 记录不会跟着删——用户不想做了，但已经做到的事要留着。
     func delete(_ goal: Goal) throws {
-        try FaultInjection.current.check(.goalWrite)
         try materializeAchievements(for: goal)
         goal.deletedAt = .now
         try context.save()
@@ -311,7 +308,6 @@ final class GoalService {
 
     @discardableResult
     func setBudget(amountCents: Int64, year: Int, month: Int, isRecurring: Bool = false) throws -> Goal {
-        try FaultInjection.current.check(.budgetWrite)
         guard amountCents >= 0, amountCents <= InputLimits.amountCentsMax else {
             throw SpendgeError.invalidAmount
         }
@@ -340,7 +336,6 @@ final class GoalService {
     }
 
     func deleteBudget(_ goal: Goal) throws {
-        try FaultInjection.current.check(.budgetWrite)
         goal.deletedAt = .now
         try context.save()
     }

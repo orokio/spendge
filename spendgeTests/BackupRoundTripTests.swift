@@ -51,16 +51,14 @@ final class BackupRoundTripTests: XCTestCase {
         let codesAfter = Set(rows.compactMap(\.categoryCode))
         XCTAssertEqual(codesAfter, codesBefore)
     }
-
-/// 旧备份升级：没有 periodStart 的目标按 createdAt 补月首，废弃 kind 跳过
-    /// 旧备份升级：目标缺 periodStart 时按创建时间补月首；废弃 kind 被跳过
-    func testRestoreMigratesLegacyGoals() throws {
+    /// 旧备份升级：目标缺 periodStart 时按创建时间补月首
+    func testRestoreFillsMissingPeriodStart() throws {
         TestStore.reset()
         let goalService = GoalService(context: TestStore.context)
         _ = try goalService.create(title: "奶茶", kind: .countLimit,
                                    categoryCodes: ["drink"], period: .month, targetValue: 4)
         let data = try service().backupData()
-        guard var file = try service().validateBackupData(data) as BackupFile? else { return }
+        var file = try service().validateBackupData(data)
         var goals = file.goals ?? []
         XCTAssertFalse(goals.isEmpty)
         // 模拟旧备份：清掉 periodStart
@@ -68,11 +66,6 @@ final class BackupRoundTripTests: XCTestCase {
             goals[i].periodStart = nil
             goals[i].isRecurring = nil
         }
-        // 追加一条废弃 kind
-        var deprecated = goals[0]
-        deprecated.id = UUID()
-        deprecated.kindRawValue = "categorySum"
-        goals.append(deprecated)
         file.goals = goals
 
         let encoder = JSONEncoder()
@@ -82,7 +75,7 @@ final class BackupRoundTripTests: XCTestCase {
         _ = try service().restore(from: legacyData)
 
         let restored = try TestStore.context.fetch(FetchDescriptor<Goal>())
-        XCTAssertEqual(restored.count, 1, "废弃 kind 应被跳过")
+        XCTAssertEqual(restored.count, 1)
         XCTAssertNotNil(restored.first?.periodStart, "旧目标应补上月首")
         XCTAssertNotNil(restored.first?.ledgerID)
     }

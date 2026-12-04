@@ -297,7 +297,6 @@ struct GoalFormView: View {
     private func togglePauseGoal() {
         guard let goal else { return }
         do {
-            try FaultInjection.current.check(.goalWrite)
         } catch {
             errorMessage = ErrorText.message(for: error)
             return

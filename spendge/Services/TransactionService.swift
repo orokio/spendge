@@ -65,7 +65,6 @@ final class TransactionService {
         category: CategoryInfo? = nil
     ) throws -> Transaction {
         do {
-            try FaultInjection.current.check(.transactionWrite)
             try validate(amountCents: amountCents, date: date, note: note)
             let transaction = Transaction(
                 amountCents: amountCents,
@@ -100,7 +99,6 @@ final class TransactionService {
         note: String? = nil,
         category: CategoryInfo? = nil
     ) throws {
-        try FaultInjection.current.check(.transactionWrite)
         try validate(amountCents: amountCents, date: date, note: note)
         if let amountCents {
             // 退款记录存负数，编辑时按正数传进来
@@ -151,7 +149,6 @@ final class TransactionService {
 
     /// 删一笔。删原单时退款记录一起删。
     func delete(_ transaction: Transaction) throws {
-        try FaultInjection.current.check(.transactionWrite)
         let now = Date.now
         if transaction.refundOfID == nil, let refund = try? refundRecord(of: transaction) {
             refund.deletedAt = now
@@ -179,7 +176,6 @@ final class TransactionService {
         if try refundRecord(of: original) != nil {
             throw SpendgeError.alreadyRefunded
         }
-        try FaultInjection.current.check(.transactionWrite)
 
         let refund = Transaction(
             amountCents: -abs(original.amountCents),
