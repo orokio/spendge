@@ -1,6 +1,6 @@
 # 后端部署计划（spendge server）
 
-> 状态：**已部署**（2026-11-25，2026-11-27 简化为 nginx + gunicorn + SQLite）｜ HTTPS(8443) + `/v1/devices/register` 可用 ｜ 备案后切 80/443 ｜ 服务端开发与调试都在云机器上进行 ｜ 适用主机：腾讯云 Ubuntu 24.04
+> 状态：**已上线正式端口**（2026-12-04 起 80/443，2026-11-27 简化为 nginx + gunicorn + SQLite）｜ `https://api.orokio.com/spendge` + `/v1/devices/register` 可用 ｜ 8080/8443 已关闭 ｜ 服务端开发与调试都在云机器上进行 ｜ 适用主机：腾讯云 Ubuntu 24.04
 > 本文是部署的唯一依据；架构与接口见 [server-design.md](server-design.md)；**日常运维命令见 [ops-runbook.md](ops-runbook.md)**。
 
 ## 1. 概述
@@ -12,7 +12,7 @@
     用户
        │ HTTP/HTTPS
        ▼
-    nginx（反向代理）   测试 8080/8443 → 备案后 80/443
+    nginx（反向代理）   80（301 → https）/ 443（正式）
        │ proxy_pass 127.0.0.1:8010
        ▼
     gunicorn + Flask（2 worker × 4 线程）
@@ -46,11 +46,13 @@
 
 ## 4. 端口规划
 
-| 服务 | 监听 | 对外 | 阶段 |
+| 服务 | 监听 | 对外 | 说明 |
 |---|---|---|---|
-| nginx | 8080 / 8443 | 是 | 测试期 |
-| nginx | 80 / 443 | 是 | 备案后 |
+| nginx | 80 | 是 | 只做 301 跳转到 https |
+| nginx | 443 | 是 | 正式入口（api / www 两个 server 块） |
 | gunicorn | 127.0.0.1:8010 | 否 | 全程 |
+
+> 8080、8443 已于 2026-12-04 关闭（见 13.9）；安全组只需放行 22、80、443。
 
 > gunicorn 用 8010：nginx upstream 固定指向它；开发服务器默认 9010（serve.sh），避免与生产冲突。
 
@@ -87,12 +89,12 @@ nginx 编译参数（关键模块）：
 
 ## 7. 部署阶段
 
-> 2026-11-27 起 Redis 与 writer 已移除（见 13.8）。以下阶段保留为当时的执行记录，涉及 Redis 的步骤不再适用。
+> 2026-11-27 起 Redis 与 writer 已移除（见 13.8）；2026-12-04 起端口改为 80/443（见 13.9）。以下阶段保留为当时的执行记录，其中 8080/8443 与 Redis 相关步骤不再适用。
 
 ### 阶段 0 · 准备
 - 创建 nginx/、sqlite/ 与 sqlite/backup/、redis/；运行副本 spendge-server/ 在阶段 3 生成。
 - 安装依赖：build-essential libpcre2-dev zlib1g-dev libssl-dev python3-venv sqlite3 redis-server。
-- 腾讯云安全组放行 22、8080、8443（备案后加 80、443）；6379 与 8010 不对外。
+- 腾讯云安全组放行 22、80、443；6379 与 8010 不对外。
 - 复核 DNS：www.orokio.com 仅指向 124.223.27.87。
 - 复核 8010/8080/8443/6379 在部署时仍空闲（8000/9000/9001/9003 已核实空闲）。
 
@@ -222,7 +224,7 @@ Redis（限流 / 幂等 / 抗刷，全部前置在 DB 之前）：
 | 内存紧张（1.9G） | SQLite 省掉数据库常驻；Redis maxmemory 128M；gunicorn 2×4；保留 1.9G swap |
 | SQLite 单写者 | 写事务短、不跨模型调用；busy_timeout 5s；单机部署 |
 | SQLite 备份不一致 | 只用 `.backup` / `VACUUM INTO`，禁止 cp |
-| 备案未完成 | 先用 8080/8443，80/443 后置 |
+| 备案状态 | 已通过（2026-12），正式端口 80/443；旧 8080/8443 已关闭 |
 | 源码 nginx 无系统服务 | 自写 systemd unit |
 | DNS 残留旧 IP | 执行前复核仅保留本机 |
 | 端口冲突 | 部署前核实 8010/8080/8443/6379 空闲（8000/9000 等已核实空闲） |
@@ -376,3 +378,13 @@ Redis（限流 / 幂等 / 抗刷，全部前置在 DB 之前）：
 - 验证：单次 register 首次/续期/错 secret 均正常，`device_daily.register_count` 正确累加
 
 回滚：恢复 commit 中的 `cache.py/rate_limit.py/writer.py` 与 writer unit，`systemctl enable --now redis-server` 与 writer 即可。
+
+### 13.9 切换到正式端口 80/443（2026-12-04）
+
+ICP 备案通过，客户端去掉端口后缀（Info.plist → `https://api.orokio.com/spendge`），服务端同步切换：
+
+- nginx：`listen 443 ssl`（api / www 两个 server 块）+ `listen 80` 仅 301 跳转 `https://$host$request_uri`；8080、8443 的监听已删除
+- 安全组：入站放行 22、80、443；8080/8443 可收回
+- 证书沿用原两张（api 域、orokio/www 域），无需重签
+- 影响：仍指向 `:8443` 的旧包会连接失败，需升级 build 12+；旧客户端仅内部测试人员，直接升级
+- 验证：`curl -I https://api.orokio.com/spendge/health` → 200；`curl -I http://api.orokio.com/spendge/health` → 301

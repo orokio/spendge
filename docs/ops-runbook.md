@@ -1,11 +1,11 @@
 # 运维手册（ops runbook）
 
-> 适用主机：腾讯云 Ubuntu 24.04（124.223.27.87）｜ 最后更新：2026-11-26
+> 适用主机：腾讯云 Ubuntu 24.04（124.223.27.87）｜ 最后更新：2026-12-04
 > 本文只讲**日常运维命令**；装机与重建见 [deploy-plan.md](deploy-plan.md) §13，接口契约见 [api-contract.md](api-contract.md)。
 
 ## 1. 现状速查
 
-    nginx 1.28.0 (源码)  0.0.0.0:8080 / 8443     systemd: nginx
+    nginx 1.28.0 (源码)  0.0.0.0:80 / 443       systemd: nginx（8080/8443 已于 2026-12-04 关闭）
     gunicorn 27.0.1      127.0.0.1:8010           systemd: spendge
     SQLite 3.45.1        /home/ubuntu/sqlite/spendge.db（WAL，无进程无端口）
 
@@ -13,8 +13,8 @@
 
 | 项 | 路径 |
 |---|---|
-| 对外接口 | `https://api.orokio.com:8443/spendge/v1/...`（nginx 剥掉 `/spendge`） |
-| 健康检查 | `https://www.orokio.com:8443/health`、`https://api.orokio.com:8443/spendge/health` |
+| 对外接口 | `https://api.orokio.com/spendge/v1/...`（nginx 剥掉 `/spendge`；80 → 301 跳 443） |
+| 健康检查 | `https://www.orokio.com/health`、`https://api.orokio.com/spendge/health` |
 | 源码（git） | `/home/ubuntu/spendge`（sparse-checkout：server/ docs/），**日常开发就在这里的 `server/`** |
 | 开发服务器 | `127.0.0.1:9010`（`server/serve.sh` 默认端口；8010 留给生产 gunicorn） |
 | 运行副本 | `/home/ubuntu/spendge-server`（代码 + .venv + .env + logs/ + run/） |
@@ -26,10 +26,10 @@
 ## 2. 日常检查（一条命令）
 
     for s in nginx spendge; do printf '%-10s %s / %s\n' "$s" "$(systemctl is-active $s)" "$(systemctl is-enabled $s)"; done
-    curl -s -m 5 https://www.orokio.com:8443/health; echo
-    curl -s -m 5 https://api.orokio.com:8443/spendge/health; echo
+    curl -s -m 5 https://www.orokio.com/health; echo
+    curl -s -m 5 https://api.orokio.com/spendge/health; echo
     df -h / | tail -1; free -h | sed -n '2p'
-    ss -tln | awk 'NR>1{print $4}' | grep -E ':(8080|8443|8010)$'
+    ss -tln | awk 'NR>1{print $4}' | grep -E ':(80|443|8010)$'
 
 预期：两个服务 `active / enabled`；两个 health 返回 `{"status":"ok"}`。
 
@@ -42,6 +42,8 @@
 
     sudo systemctl stop spendge               # 维护窗口
     sudo systemctl start spendge
+
+> **改 `.env` 必须 `restart`**：systemd 只在启动时读 `EnvironmentFile`，`reload`（HUP）沿用旧环境变量。改代码用 `reload`，改 `.env` 用 `restart`。
 
 ## 4. 日志
 
@@ -95,9 +97,9 @@
     sudo systemctl reload spendge     # 优雅重载，不中断
 
     # 验收
-    curl -s https://www.orokio.com:8443/health; echo
+    curl -s https://www.orokio.com/health; echo
     curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-      https://api.orokio.com:8443/spendge/v1/devices/register \
+      https://api.orokio.com/spendge/v1/devices/register \
       -H 'Content-Type: application/json' \
       -d '{"deviceId":"deploy-smoke","deviceSecret":"c2VjcmV0"}'
 
@@ -174,7 +176,7 @@
 
     openssl x509 -in <bundle.pem> -noout -subject -dates -ext subjectAltName
     sudo /home/ubuntu/nginx/sbin/nginx -t && sudo systemctl reload nginx
-    echo | openssl s_client -connect 127.0.0.1:8443 -servername api.orokio.com 2>/dev/null | openssl x509 -noout -dates
+    echo | openssl s_client -connect 127.0.0.1:443 -servername api.orokio.com 2>/dev/null | openssl x509 -noout -dates
 
 ## 10. nginx
 
@@ -184,7 +186,8 @@
 
 - 配置：`/home/ubuntu/nginx/conf/nginx.conf`（日志到 `logs/`）。
 - 路由：`api` 域只保留 `location /spendge/` → `proxy_pass .../ `（剥前缀），根路径 404；`www` 域根路径保留给探活/旧包。
-- 安全组需放行 TCP 8080、8443（备案后再放 80/443）。
+- 监听：443（api / www 两个 server）、80（301 跳转到 https）。8080、8443 已于 2026-12-04 关闭。
+- 安全组需放行 TCP 80、443；22 用于 SSH。8080/8443 可一并收回。
 
 ## 11. 常见故障处置
 
