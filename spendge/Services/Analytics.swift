@@ -17,6 +17,9 @@ enum Analytics {
         case reviewOpened = "review_opened"
         case backup = "backup"
         case settingsOpened = "settings_opened"
+        case syncFailed = "sync_failed"
+        case networkFailed = "network_failed"
+        case speechFailed = "speech_failed"
     }
 
     /// 金额只记档位，不记具体数值
@@ -43,6 +46,15 @@ enum Analytics {
             return String(describing: type(of: error))
         }
         return spendge.analyticsCode
+    }
+
+    /// 系统错误的数字码：只取码，不带描述文字和域名
+    static func systemCode(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain || ns.domain == NSCocoaErrorDomain {
+            return "\(ns.domain).\(ns.code)"
+        }
+        return "\(ns.code)"
     }
 
     static let fileURL: URL = {

@@ -120,6 +120,7 @@ final class CloudSyncMonitor: ObservableObject {
             }
         } catch {
             status = .unavailable("无法确认 iCloud 状态")
+            Analytics.record(.syncFailed, ["code": cloudKitCode(error), "phase": "accountStatus"])
         }
         #endif
     }
@@ -156,6 +157,29 @@ final class CloudSyncMonitor: ObservableObject {
         } else {
             errorText = failureText(for: event.error)
             status = .unavailable("同步失败")
+            // 码进日志，界面只给中文短句
+            var params = ["code": cloudKitCode(event.error), "phase": phaseName(event.type)]
+            if let underlying = (event.error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? NSError {
+                params["underlying"] = "\(underlying.code)"
+            }
+            Analytics.record(.syncFailed, params)
+        }
+    }
+
+    /// CloudKit 错误码；不是 CKError 时只记数字，不带描述
+    private func cloudKitCode(_ error: Error?) -> String {
+        guard let error else { return "none" }
+        if let ck = error as? CKError { return "ck\(ck.code.rawValue)" }
+        let ns = error as NSError
+        return "\(ns.domain)\(ns.code)"
+    }
+
+    private func phaseName(_ type: NSPersistentCloudKitContainer.EventType) -> String {
+        switch type {
+        case .setup: return "setup"
+        case .import: return "import"
+        case .export: return "export"
+        @unknown default: return "other"
         }
     }
 
@@ -178,7 +202,7 @@ final class CloudSyncMonitor: ObservableObject {
         case .partialFailure:
             return "部分数据同步失败"
         default:
-            return "同步失败，请稍后重试（\(error.code.rawValue)）"
+            return "同步失败，请稍后重试"
         }
     }
 }

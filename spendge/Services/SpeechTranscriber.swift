@@ -65,6 +65,7 @@ final class SpeechTranscriber: ObservableObject {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
             state = .failed("麦克风被占用")
+            Analytics.record(.speechFailed, ["stage": "audioSession", "code": Analytics.systemCode(error)])
             return
         }
 
@@ -89,6 +90,7 @@ final class SpeechTranscriber: ObservableObject {
         } catch {
             cleanUpAudio()
             state = .failed("没能打开麦克风")
+            Analytics.record(.speechFailed, ["stage": "engineStart", "code": Analytics.systemCode(error)])
             return
         }
 

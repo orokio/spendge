@@ -88,8 +88,9 @@ enum DeviceRegistrar {
             }
             logger.notice("register status=\(status, privacy: .public)")
         } catch {
-            // 下次启动再试
-            logger.notice("register failed: \(String(describing: error), privacy: .public)")
+            // 下次启动再试；日志只留错误码，不留地址和设备标识
+            logger.notice("register failed")
+            Analytics.record(.networkFailed, ["op": "register", "code": Analytics.systemCode(error)])
         }
     }
 }
