@@ -296,11 +296,6 @@ struct GoalFormView: View {
 
     private func togglePauseGoal() {
         guard let goal else { return }
-        do {
-        } catch {
-            errorMessage = ErrorText.message(for: error)
-            return
-        }
         goal.isActive.toggle()
         goal.updatedAt = .now
         do {

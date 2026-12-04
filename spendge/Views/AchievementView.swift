@@ -314,11 +314,6 @@ struct AchievementView: View {
     }
 
     private func share(_ state: TrophyState) {
-        do {
-        } catch {
-            shareError = ErrorText.message(for: error)
-            return
-        }
         guard let unlockedAt = state.unlockedAt else { return }
         let card = TrophyShareCard(spec: state.spec, unlockedAt: unlockedAt)
         let renderer = ImageRenderer(content: card)

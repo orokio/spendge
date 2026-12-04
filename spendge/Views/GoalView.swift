@@ -604,11 +604,6 @@ struct GoalView: View {
     }
 
     private func togglePause(_ goal: Goal) {
-        do {
-        } catch {
-            errorMessage = ErrorText.message(for: error)
-            return
-        }
         goal.isActive.toggle()
         goal.updatedAt = .now
         do {
