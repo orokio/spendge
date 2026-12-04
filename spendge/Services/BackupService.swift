@@ -232,6 +232,11 @@ final class BackupService {
         }
     }
 
+    /// 旧备份没有 periodStart 时，按创建时间推算所在月 1 号
+    private func startOfMonth(of date: Date) -> Date {
+        calendar.dateInterval(of: .month, for: date)?.start ?? date
+    }
+
     private func ensureUnique<T: Hashable>(_ values: [T], _ label: String) throws {
         guard Set(values).count == values.count else {
             throw BackupValidationError.duplicate(label)
@@ -291,13 +296,16 @@ final class BackupService {
         }
 
         for dto in file.goals ?? [] {
+            // 旧备份里的 kind 可能已被废弃（如 categorySum），无法映射到新模型，跳过
+            guard let kind = GoalKind(rawValue: dto.kindRawValue) else { continue }
             context.insert(Goal(
                 id: dto.id,
                 title: dto.title,
-                kind: GoalKind(rawValue: dto.kindRawValue) ?? .countLimit,
+                kind: kind,
                 categoryCodes: dto.categoryCodes.map { DefaultData.legacyCategoryCodes[$0] ?? $0 },
                 period: GoalPeriod(rawValue: dto.periodRawValue) ?? .month,
-                periodStart: dto.periodStart,
+                // 旧备份没有归属月：按创建时间推算所在月 1 号，让新模型字段完整
+                periodStart: dto.periodStart ?? startOfMonth(of: dto.createdAt),
                 ledgerID: dto.ledgerID ?? defaultLedgerID,
                 targetValue: dto.targetValue,
                 isActive: dto.isActive,
