@@ -28,3 +28,6 @@ Frameworks/UTDID.framework/
 
 # Bugly 符号表工具（体积大，按 README 放在本机）
 tools/bugly/*.jar
+
+# App Store 截图（本地素材，不进仓库）
+store-screenshots/
